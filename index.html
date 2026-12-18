@@ -1,0 +1,616 @@
+<meta charset="utf-8">
+<title>Мандаронос на уроке</title>
+<meta name="claude:search" content="Игра про школьный урок: выбираешь ученика и парту в первом ряду, чистишь мандаронос и кидаешься шкурками в одноклассников, пока учитель пишет на доске. Можно вместо этого учить урок. Аркада на телефоне и компьютере.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* один экран: выбор -> класс-холст с кнопками снизу; всегда «школьная доска» */
+:root{color-scheme:dark;--board:#173b34;--chalk:#f4f1e4;--dim:#a9c4b8;--peel:#ff8a1f;--leaf:#7cc06a;--ink:#1d2320;--red:#ff6b5e}
+body{background:var(--board);color:var(--chalk);font-family:system-ui,sans-serif;font-size:15px}
+main{max-width:760px;margin:0 auto;padding-block:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:28px;line-height:1.1;margin:0 0 6px;color:var(--peel)}
+h2{font-size:16px;margin:16px 0 8px}
+p{margin:6px 0;color:var(--dim)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font:inherit;font-weight:700;border:2px solid var(--dim);background:transparent;color:var(--chalk);border-radius:10px;padding:10px;cursor:pointer;touch-action:manipulation}
+button small{display:block;font-weight:400;color:var(--dim)}
+button[aria-pressed=true]{border-color:var(--peel);background:#ff8a1f2b}
+button.main{width:100%;margin-top:16px;background:var(--peel);border-color:var(--peel);color:var(--ink);font-size:17px}
+button:focus-visible{outline:3px solid var(--chalk);outline-offset:2px}
+.hud{display:flex;justify-content:space-between;gap:6px;font-weight:700;font-variant-numeric:tabular-nums;margin-bottom:8px;flex-wrap:wrap}
+.view{position:relative;overflow:hidden;border-radius:12px;background:#000}
+canvas{display:block;width:100%;height:min(68vh,560px);touch-action:none;cursor:grab}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.tag{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font-size:11px;font-weight:700;color:#fff;text-shadow:0 1px 3px #000,0 0 2px #000}
+.say{background:#fff;color:#1d2320;text-shadow:none;border-radius:9px;padding:3px 8px;font-size:12px}
+#mine{position:absolute;left:8px;right:8px;top:8px;text-align:center;pointer-events:none}
+#mine span{display:inline-block;background:#fff;color:#1d2320;border-radius:10px;padding:5px 10px;font-weight:700;font-size:13px}
+.act{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+#peelBtn{background:var(--peel);border-color:var(--peel);color:var(--ink)}
+#msg{min-height:2.6em;text-align:center;margin-top:8px}
+button:disabled{opacity:.35;cursor:default}
+button.alt{background:transparent;color:var(--chalk);border-color:var(--dim)}
+#qrBox{background:#fff;border-radius:12px;padding:6px;width:fit-content;max-width:100%;margin:8px 0}
+#qr{display:block;width:min(300px,100%);height:auto;image-rendering:pixelated}
+#link{width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px;border:2px solid var(--dim);background:#0f2a25;color:var(--chalk);margin-bottom:8px}
+#plist div{padding:4px 0}
+#res{width:100%;border-collapse:collapse;margin:10px 0;font-variant-numeric:tabular-nums}
+#res th,#res td{text-align:left;padding:6px 4px;border-bottom:1px solid #ffffff30}
+#board{font-weight:700;color:var(--chalk)}
+</style>
+<main>
+<section id="menu">
+  <h1>Мандаронос на уроке</h1>
+  <p>Чисти мандароносы и кидайся шкурками, пока учитель пишет на доске. Веди пальцем, чтобы осмотреться.</p>
+  <p>Первый ряд, у окна. На каждой парте сидят двое: первый вариант и второй вариант. Выбери, за кого играешь, а второй с этой парты станет твоим соседом.</p>
+  <h2>Кто ты?</h2>
+  <div class="grid" id="heroes"></div>
+  <button class="main" id="start">Сказать: «Я сегодня кидаюсь мандаросами и ничего не пишу»</button>
+  <h2>Играть вместе</h2>
+  <p>До четырёх игроков, каждый за своего героя. Хозяин создаёт комнату и показывает QR-код, остальные наводят на него камеру телефона.</p>
+  <button class="main alt" id="mkRoom">Создать комнату с QR-кодом</button>
+</section>
+<section id="game" hidden>
+  <p id="board" style="margin:0 0 6px"></p>
+  <div class="hud"><span id="time"></span><span id="score"></span><span id="warn"></span><span id="learn"></span></div>
+  <div class="view"><canvas id="c" aria-label="Класс. Нажми на одноклассника, чтобы кинуть шкурку. Веди пальцем, чтобы осмотреться"></canvas><div id="labels"></div><div id="mine"><span></span></div></div>
+  <div class="act"><button id="peelBtn"></button><button id="studyBtn" aria-pressed="false">Учить урок</button></div>
+  <p id="msg" role="status"></p>
+</section>
+<section id="lobby" hidden>
+  <h1>Комната</h1>
+  <p id="lstate" role="status"></p>
+  <div id="qrBox"><canvas id="qr" aria-label="QR-код для подключения к комнате"></canvas></div>
+  <p>Ссылка. Код комнаты: <b id="code"></b></p>
+  <input id="link" readonly aria-label="Ссылка на комнату"><button id="copy" class="alt2">Скопировать ссылку</button>
+  <h2>Кто в комнате</h2><div id="plist"></div>
+  <h2>Твой герой</h2><div class="grid" id="heroes2"></div>
+  <button class="main" id="go">Начать урок</button>
+  <button class="main alt" id="leave">Выйти из комнаты</button>
+</section>
+<section id="end" hidden>
+  <h1 id="endTitle"></h1>
+  <p id="endText"></p>
+  <table id="res"></table>
+  <button class="main" id="again">Ещё урок</button>
+</section>
+</main>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const PHRASE="Я сегодня кидаюсь мандаросами и ничего не пишу";
+const HEROES=[
+ {n:"Ресуль",d:"предпоследняя парта, 1 вариант · быстрый бросок",hair:"#2a1a10",shirt:"#3f7fd9",fast:1.5,seat:3,side:0},
+ {n:"Мустафа",d:"предпоследняя парта, 2 вариант · прощают 4 замечания",hair:"#1c1a18",shirt:"#5aa84a",lives:4,seat:3,side:1},
+ {n:"Арзы",d:"следующая парта ближе, 1 вариант · чистит вдвое быстрее",hair:"#4a2a14",shirt:"#d9508a",peel:2,seat:2,side:0,long:1},
+ {n:"Сафие",d:"следующая парта ближе, 2 вариант · быстро учит урок",hair:"#8a3a20",shirt:"#8a63c9",learn:1.7,seat:2,side:1,long:1}];
+const NAMES=["Петя","Маша","Коля","Даша","Витя","Катя","Миша","Оля","Саша","Юля","Гоша","Аня","Дима","Ира"];
+let hero=0,S=null,last=0,raf=0;
+
+
+function say(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="ru-RU";u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+let ac;function beep(f,d=.1){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.08;o.connect(g).connect(ac.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.stop(ac.currentTime+d)}catch(e){}}
+
+// ===== мини-движок WebGL2 =====
+const cv=$("c"),gl=cv.getContext("webgl2",{antialias:true});
+const V=`#version 300 es
+in vec3 p,n;in vec2 t;uniform mat4 M,VP,L;out vec3 N,W;out vec2 U;out vec4 S;
+void main(){vec4 w=M*vec4(p,1.);W=w.xyz;N=transpose(inverse(mat3(M)))*n;U=t;S=L*w;gl_Position=VP*w;}`;
+const F=`#version 300 es
+precision highp float;precision highp sampler2DShadow;
+in vec3 N,W;in vec2 U;in vec4 S;uniform vec3 col,eye;uniform vec2 rep;uniform float glow,gloss,bump,red;uniform sampler2D tex;uniform sampler2DShadow sh;out vec4 o;
+void main(){
+ vec4 tx=texture(tex,U*rep);vec3 base=pow(col*tx.rgb,vec3(2.2)),n=normalize(N);
+ if(bump>0.){float h=tx.g;vec3 dx=dFdx(W),dy=dFdy(W),r1=cross(dy,n),r2=cross(n,dx);float d=dot(dx,r1);n=normalize(abs(d)*n-bump*sign(d)*(dFdx(h)*r1+dFdy(h)*r2));}
+ vec3 sun=normalize(vec3(-.6,.75,.3)),c=S.xyz/S.w*.5+.5;float s=1.;
+ if(c.x>0.&&c.x<1.&&c.y>0.&&c.y<1.&&c.z<1.){s=0.;for(int x=-2;x<=2;x++)for(int y=-2;y<=2;y++)s+=texture(sh,vec3(c.xy+vec2(x,y)/1400.,c.z-.0025));s/=25.;}
+ vec3 amb=mix(vec3(.2,.17,.15),vec3(.42,.46,.54),n.y*.5+.5);
+ vec3 lamp=vec3(0);for(int i=0;i<4;i++){vec3 lp=vec3(i<2?-2.6:2.6,3.7,i==0||i==2?-4.:1.5)-W;float d=length(lp);lamp+=vec3(1.,.93,.82)*max(dot(n,lp/d),0.)*1.6/(1.+d*d*.22);}
+ vec3 v=normalize(eye-W);float sp=pow(max(dot(n,normalize(sun+v)),0.),40.)*gloss*s;
+ vec3 lit=base*(amb+vec3(1.25,1.12,.92)*max(dot(n,sun),0.)*s+lamp*.45)+sp;
+ lit=mix(lit,base*1.4,glow);lit=mix(lit,vec3(.7,.03,.02),red);
+ lit=lit/(1.+lit*.28)*1.12;o=vec4(pow(lit,vec3(1./2.2)),1.);}`;
+let prog,sprog,loc={};
+function shader(v,f){const p=gl.createProgram();for(const[ty,src]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const s=gl.createShader(ty);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));gl.attachShader(p,s)}
+ ["p","n","t"].forEach((a,i)=>gl.bindAttribLocation(p,i,a));gl.linkProgram(p);return p}
+
+function mesh(P,N,T,I){const a=gl.createVertexArray();gl.bindVertexArray(a);[[P,3],[N,3],[T,2]].forEach(([d,s],i)=>{gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,s,gl.FLOAT,false,0,0)});
+ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(I),gl.STATIC_DRAW);return{a,n:I.length}}
+function grid(nu,nv,fn){const P=[],N=[],T=[],I=[];for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){const u=i/nu,v=j/nv,[p,n]=fn(u,v);P.push(...p);N.push(...n);T.push(u,v)}
+ for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){const a=j*(nu+1)+i,b=a+nu+1;I.push(a,b,a+1,a+1,b,b+1)}return mesh(P,N,T,I)}
+// сфера диаметром 1; a0..a1 долгота, b0..b1 от верхнего полюса
+const ball=(a0=0,a1=2*Math.PI,b0=0,b1=Math.PI,nu=28,nv=18)=>grid(nu,nv,(u,v)=>{const a=a0+(a1-a0)*u,b=b0+(b1-b0)*v,n=[Math.sin(b)*Math.cos(a),Math.cos(b),Math.sin(b)*Math.sin(a)];return[n.map(x=>x/2),n]});
+const tube=(top)=>grid(16,1,(u,v)=>{const a=u*2*Math.PI,r=v?.5:.5*top;return[[Math.cos(a)*r,v?-.5:.5,-Math.sin(a)*r*-1],[Math.cos(a),(1-top)*.5,Math.sin(a)]]});
+function cube(){const P=[],N=[],T=[],I=[];[[0,0,1],[0,0,-1],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0]].forEach((n,f)=>{const u=n[0]?[0,0,-n[0]]:[n[2]||1,0,0],w=[n[1]*u[2]-n[2]*u[1],n[2]*u[0]-n[0]*u[2],n[0]*u[1]-n[1]*u[0]];
+ [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([a,b])=>{for(let k=0;k<3;k++)P.push((n[k]+a*u[k]+b*w[k])/2);N.push(...n);T.push((a+1)/2,(b+1)/2)});const o=f*4;I.push(o,o+1,o+2,o,o+2,o+3)});return mesh(P,N,T,I)}
+
+// матрицы (по столбцам)
+const mul=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o};
+const Tr=(x,y,z)=>[1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1],Sc=(x,y,z)=>[x,0,0,0,0,y,0,0,0,0,z,0,0,0,0,1];
+const Rx=a=>[1,0,0,0,0,Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1],Ry=a=>[Math.cos(a),0,-Math.sin(a),0,0,1,0,0,Math.sin(a),0,Math.cos(a),0,0,0,0,1],Rz=a=>[Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1,0,0,0,0,1];
+const chain=(...m)=>m.reduce(mul);
+
+// процедурные текстуры
+function canvas(w,h,draw){const c=document.createElement("canvas");c.width=w;c.height=h;draw(c.getContext("2d"),w,h);return c}
+function texture(c,t){t=t||gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);return t}
+function noise(g,w,h,n,a,s=2){for(let i=0;i<n;i++){g.fillStyle=Math.random()<.5?`rgba(0,0,0,${a})`:`rgba(255,255,255,${a})`;g.fillRect(Math.random()*w,Math.random()*h,s,s)}}
+let M={},TX={},boardTex,shadowFB,shadowTex;
+function initGL(){
+ prog=shader(V,F);sprog=shader(V,`#version 300 es
+precision mediump float;void main(){}`);
+ for(const p of[prog,sprog]){loc[p===prog?"a":"b"]=Object.fromEntries(["M","VP","L","col","eye","rep","glow","gloss","bump","red","tex","sh"].map(u=>[u,gl.getUniformLocation(p,u)]))}
+ M={box:cube(),ball:ball(),cyl:tube(1),cone:tube(.72),hair:ball(0,2*Math.PI,0,1.5),bowl:ball(0,2*Math.PI,.55,Math.PI)};
+ M.skin=[...Array(6)].map((_,i)=>ball(i*Math.PI/3,(i+1)*Math.PI/3,.12,3.0,8,16));
+ TX.white=texture(canvas(4,4,g=>{g.fillStyle="#fff";g.fillRect(0,0,4,4)}));
+ TX.floor=texture(canvas(512,512,(g,w)=>{for(let i=0;i<8;i++){let y=-Math.random()*300;while(y<w){const l=180+Math.random()*220,k=Math.random()*34;g.fillStyle=`rgb(${168+k},${118+k*.8},${72+k*.5})`;g.fillRect(i*64,y,63,l-2);for(let j=0;j<14;j++){g.fillStyle="rgba(70,40,15,.16)";g.fillRect(i*64+Math.random()*60,y,1+Math.random()*2,l)}y+=l}}noise(g,w,w,5000,.05)}));
+ TX.wood=texture(canvas(256,256,(g,w)=>{g.fillStyle="#c99a62";g.fillRect(0,0,w,w);for(let i=0;i<90;i++){g.strokeStyle=`rgba(90,52,20,${Math.random()*.25})`;g.lineWidth=Math.random()*3;const y=Math.random()*w;g.beginPath();g.moveTo(0,y);g.bezierCurveTo(80,y+Math.random()*14-7,170,y+Math.random()*14-7,w,y);g.stroke()}noise(g,w,w,1500,.05)}));
+ TX.wall=texture(canvas(256,256,(g,w)=>{g.fillStyle="#fff";g.fillRect(0,0,w,w);noise(g,w,w,9000,.035)}));
+ TX.peel=texture(canvas(256,256,(g,w)=>{g.fillStyle="#f0f0f0";g.fillRect(0,0,w,w);for(let i=0;i<1400;i++){const x=Math.random()*w,y=Math.random()*w;g.fillStyle="rgba(150,110,90,.4)";g.beginPath();g.arc(x,y,1+Math.random()*1.6,0,7);g.fill()}}));
+ TX.pulp=texture(canvas(256,64,(g,w,h)=>{g.fillStyle="#fff";g.fillRect(0,0,w,h);for(let i=0;i<10;i++){g.fillStyle="#e8b060";g.fillRect(i*w/10,0,3,h)}for(let i=0;i<200;i++){g.strokeStyle="rgba(255,235,200,.8)";const x=Math.random()*w,y=Math.random()*h;g.beginPath();g.moveTo(x,y);g.lineTo(x+2,y+8);g.stroke()}}));
+ TX.cloth=texture(canvas(128,128,(g,w)=>{g.fillStyle="#eee";g.fillRect(0,0,w,w);noise(g,w,w,3000,.09,1)}));
+ TX.sky=texture(canvas(256,256,(g,w)=>{const s=g.createLinearGradient(0,0,0,w);s.addColorStop(0,"#8fc0ee");s.addColorStop(1,"#e8f3fc");g.fillStyle=s;g.fillRect(0,0,w,w);for(let i=0;i<60;i++){g.fillStyle=`rgba(${60+Math.random()*40},${90+Math.random()*50},60,.9)`;g.beginPath();g.arc(Math.random()*w,w-Math.random()*40,14+Math.random()*18,0,7);g.fill()}}));
+ boardTex=texture(boardCanvas(false));
+ TX.poster=texture(canvas(256,320,(g,w,h)=>{g.fillStyle="#f7f2e2";g.fillRect(0,0,w,h);g.fillStyle="#1d3b6b";g.font="700 34px system-ui";g.textAlign="center";g.fillText("МАНДАРОНОС",128,54);g.fillStyle="#ff8a1f";g.beginPath();g.arc(128,170,70,0,7);g.fill();g.fillStyle="#3f7a2a";g.fillRect(122,88,12,22);g.fillStyle="#1d2320";g.font="20px system-ui";g.fillText("витамины для ума",128,285)}));
+ shadowTex=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadowTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,2048,2048,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
+ for(const[k,v]of[["MIN_FILTER",gl.LINEAR],["MAG_FILTER",gl.LINEAR],["COMPARE_MODE",gl.COMPARE_REF_TO_TEXTURE],["WRAP_S",gl.CLAMP_TO_EDGE],["WRAP_T",gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,gl["TEXTURE_"+k],v);
+ shadowFB=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFB);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shadowTex,0);
+}
+function boardCanvas(angry){return canvas(1024,384,(g,w,h)=>{g.fillStyle="#1f4a3d";g.fillRect(0,0,w,h);noise(g,w,h,2500,.04,5);g.fillStyle="#eef0e6";g.textAlign="center";g.font="italic 52px cursive";g.fillText("Семнадцатое декабря",w/2,80);g.font="italic 96px cursive";g.fillText(angry?"Кто кидается?!":"2x + 5 = 17",w/2,215);g.font="italic 40px cursive";g.fillText("Домашнее задание: № 254",w/2,320)})}
+
+// ===== сцена =====
+let list=[];
+const hex=c=>{c=c.slice(1);if(c.length===3)c=[...c].map(x=>x+x).join("");return[0,2,4].map(i=>parseInt(c.substr(i,2),16)/255)};
+function put(shape,m,color,o={}){list.push({mesh:typeof shape==="string"?M[shape]:shape,m,c:hex(color),...o})}
+const box_=(x,y,z,w,h,d,c,o,base)=>put("box",chain(base||Tr(0,0,0),Tr(x,y,z),Sc(w,h,d)),c,o);
+const colX=[-2.7,0,2.7],rowZ=r=>-4.2+r*1.9;
+function room(){
+ put("box",chain(Tr(0,-.1,-1),Sc(11,.2,14)),"#ffffff",{tex:TX.floor,rep:[3,4],gloss:.25,nocast:1});
+ const W={tex:TX.wall,rep:[4,2],nocast:1};
+ box_(0,2,-8,11,4,.2,"#d9e2cf",W);box_(0,2,6,11,4,.2,"#d9e2cf",W);box_(-5.5,2,-1,.2,4,14,"#e7ddc4",W);box_(5.5,2,-1,.2,4,14,"#e7ddc4",W);box_(0,4.1,-1,11,.2,14,"#f1efe8",W);
+ for(const x of[-5.37,5.37])box_(x,.6,-1,.06,1.2,14,"#8fa89a",{nocast:1});
+ for(const z of[-5,-1.6,1.8]){box_(-5.36,2.35,z,.04,1.9,2.3,"#ffffff",{tex:TX.sky,glow:1,nocast:1});
+  for(const dz of[-1.18,0,1.18])box_(-5.31,2.35,z+dz,.08,2,.09,"#f4f4ee",{nocast:1});for(const y of[1.38,2.8,3.32])box_(-5.31,y,z,.08,.09,2.45,"#f4f4ee",{nocast:1});
+  box_(-5.22,1.3,z,.3,.07,2.5,"#e8e6de",{nocast:1});
+  put("cyl",chain(Tr(-5.18,1.45,z+.7),Sc(.22,.24,.22)),"#b5623c");for(let i=0;i<6;i++)put("ball",chain(Tr(-5.18+Math.sin(i*2)*.1,1.66+i*.03,z+.7+Math.cos(i*2.3)*.13),Sc(.17,.13,.17)),"#3f7a35")}
+ for(const x of[-2.6,2.6])for(const z of[-4,1.5])box_(x,3.97,z,.3,.05,1.8,"#fffaf0",{glow:1,nocast:1});
+ box_(-.4,2.2,-7.86,5.2,2,.06,"#8a5a2b");box_(-.4,2.2,-7.82,5,1.85,.04,"#ffffff",{tex:boardTex,glow:.45});box_(-.4,1.2,-7.74,5,.07,.2,"#a9723c");
+ box_(3.9,2.4,-7.86,1,1.25,.04,"#ffffff",{tex:TX.poster,glow:.2});
+ box_(5.33,1.35,-5.5,.1,2.7,1.3,"#8a5a34",{tex:TX.wood,gloss:.3});put("ball",chain(Tr(5.22,1.3,-5),Sc(.1,.1,.1)),"#d9c070",{gloss:1});
+ box_(1.9,.95,-6.3,1.8,.1,.9,"#b07a45",{tex:TX.wood,gloss:.3});box_(1.9,.45,-5.95,1.7,.9,.06,"#9a6838",{tex:TX.wood});
+ for(let i=0;i<4;i++)box_(2.3,1.04+i*.07,-6.3,.5,.06,.36,["#a33","#369","#484","#c93"][i]);
+ // часы
+ put("cyl",chain(Tr(-4.2,3.1,-7.82),Rx(Math.PI/2),Sc(.75,.08,.75)),"#333333");put("cyl",chain(Tr(-4.2,3.1,-7.77),Rx(Math.PI/2),Sc(.66,.04,.66)),"#ffffff");
+ box_(0,.13,0,.035,.28,.02,"#111111",{},chain(Tr(-4.2,3.1,-7.73),Rz(-(1-S.time/90)*2*Math.PI)));
+ box_(0,.09,0,.05,.19,.02,"#111111",{},chain(Tr(-4.2,3.1,-7.73),Rz(-.8)));
+ for(const x of colX)for(let r=0;r<5;r++){const z=rowZ(r);
+  box_(x,.86,z,2.05,.07,.7,"#e0b985",{tex:TX.wood,gloss:.45});box_(x,.62,z-.3,1.95,.3,.03,"#8d9a9c");
+  for(const dx of[-.95,.95])for(const dz of[-.28,.28])box_(x+dx,.42,z+dz,.06,.84,.06,"#4a5458",{gloss:.6});
+  for(const sx of[x-.5,x+.5]){box_(sx,.5,z+.66,.55,.06,.45,"#c99a62",{tex:TX.wood});box_(sx,.9,z+.9,.55,.35,.05,"#c99a62",{tex:TX.wood});
+  for(const dx of[-.24,.24]){box_(sx+dx,.25,z+.47,.05,.5,.05,"#4a5458");box_(sx+dx,.55,z+.9,.05,1.1,.05,"#4a5458")}}}
+}
+// человек; base — точка на полу, смотрит в -z при yaw=0
+function limb(base,a,b,th,c,o){const d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],l=Math.hypot(...d),y=d.map(v=>v/l);let x=[y[1],-y[0],0];const xl=Math.hypot(...x)||1;x=x.map(v=>v/xl);if(!x[0]&&!x[1])x=[1,0,0];
+ const z=[x[1]*y[2]-x[2]*y[1],x[2]*y[0]-x[0]*y[2],x[0]*y[1]-x[1]*y[0]];put("cyl",chain(base,[...x,0,...y,0,...z,0,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,1],Sc(th,l,th)),c,o);
+ put("ball",chain(base,Tr(...b),Sc(th,th,th)),c,o);put("ball",chain(base,Tr(...a),Sc(th,th,th)),c,o)}
+function head(m,k){
+ const skin=k.skin||"#e8b48c";
+ put("ball",chain(m,Sc(.34,.4,.35)),skin,{gloss:.08});
+ put("hair",chain(m,Tr(0,.025,.015),Rx(.42),Sc(.38,.43,.39)),k.hair);
+ if(k.long)put("ball",chain(m,Tr(0,-.08,.11),Sc(.38,.46,.2)),k.hair);
+ for(const x of[-.065,.065]){put("ball",chain(m,Tr(x,.015,-.157),Sc(.062,.044,.03)),"#f6f4ee",{gloss:.5});put("ball",chain(m,Tr(x,.015,-.173),Sc(.028,.03,.014)),"#3a2a1c",{gloss:1});box_(x,.062,-.163,.075,.016,.02,k.hair,{},m)}
+ put("ball",chain(m,Tr(0,-.035,-.175),Sc(.05,.075,.06)),skin);
+ put("ball",chain(m,Tr(0,-.105,-.16),Sc(.1,k.t>0?.055:.022,.025)),"#9c4a44");
+ for(const x of[-.17,.17])put("ball",chain(m,Tr(x,0,0),Sc(.05,.1,.07)),skin);
+}
+function pupil(k){
+ const base=Tr(k.x,0,k.z+.62),cl={tex:TX.cloth,rep:[2,2]},up=chain(base,Tr(0,.6,0),Ry(k.turn),Tr(0,-.6,0));
+ for(const x of[-.13,.13]){limb(base,[x,.6,0],[x,.6,-.42],.17,"#2f3a52",cl);limb(base,[x,.6,-.42],[x,.1,-.44],.14,"#2f3a52",cl);put("ball",chain(base,Tr(x,.07,-.5),Sc(.16,.12,.27)),"#222222",{gloss:.4})}
+ put("cone",chain(up,Tr(0,.93,0),Rx(Math.PI),Sc(.45,.62,.3)),k.shirt,cl);put("ball",chain(up,Tr(0,1.2,0),Sc(.49,.24,.31)),k.shirt,cl);
+ const w=Math.sin(clock*7+k.x*3+k.z)*(k.t>0||k.turn?0:.03);
+ for(const s of[-1,1]){const el=[s*.33,.93,-.12];limb(up,[s*.22,1.19,0],el,.12,k.shirt,cl);const hd=k.t>0&&s>0?[.42,1.4,-.2]:[s*.13+(s>0?w:0),.93,-.42];limb(up,el,hd,.085,k.shirt,cl);put("ball",chain(up,Tr(...hd),Sc(.1,.07,.12)),"#e8b48c")}
+ put("cyl",chain(up,Tr(0,1.35,0),Sc(.11,.14,.11)),"#e8b48c");
+ head(chain(up,Tr(0,1.55,-.02),Rx(k.turn||k.t>0?0:-.16)),k);
+ box_(.12,.91,-.62,.34,.015,.26,"#f4f4f0",{},base);
+ for(let i=0;i<Math.min(k.hit,6);i++)put(M.skin[i],chain(up,Tr(Math.sin(i*4)*.16,1.3+(i%2)*.04,.05+Math.cos(i*5)*.08),Rz(i*2),Sc(.17,.1,.17)),"#ff8a12",{tex:TX.peel,bump:.02});
+}
+function teacher(){
+ const x=S.tx,face=S.ty,base=chain(Tr(x,0,-6.95),Ry(face)),cl={tex:TX.cloth,rep:[2,3]};
+ for(const s of[-.14,.14]){limb(base,[s,1,0],[s,.1,0],.18,"#2b2b33",cl);put("ball",chain(base,Tr(s,.07,-.07),Sc(.18,.13,.32)),"#1a1a1a",{gloss:.5})}
+ put("cone",chain(base,Tr(0,1.4,0),Rx(Math.PI),Sc(.54,.85,.36)),"#7a2e3a",cl);put("ball",chain(base,Tr(0,1.8,0),Sc(.6,.28,.37)),"#7a2e3a",cl);
+ const writing=S.teach==="board",w=Math.sin(clock*9)*.05;
+ limb(base,[-.28,1.78,0],[-.36,1.38,0],.14,"#7a2e3a",cl);limb(base,[-.36,1.38,0],[-.33,1.05,-.04],.1,"#7a2e3a",cl);
+ const el=writing?[.45,1.72,-.22]:[.36,1.38,0],hd=writing?[.36+w,2.02+w,-.52]:[.33,1.05,-.04];
+ limb(base,[.28,1.78,0],el,.14,"#7a2e3a",cl);limb(base,el,hd,.1,"#7a2e3a",cl);put("ball",chain(base,Tr(...hd),Sc(.11,.11,.11)),"#e8b48c");put("ball",chain(base,Tr(-.33,1.02,-.04),Sc(.11,.12,.11)),"#e8b48c");
+ put("cyl",chain(base,Tr(0,1.99,0),Sc(.13,.15,.13)),"#e8b48c");
+ const h=chain(base,Tr(0,2.2,0));head(h,{hair:"#8d8a86",t:S.teach==="look"?1:0});put("ball",chain(h,Tr(0,.14,.14),Sc(.22,.2,.22)),"#8d8a86");
+ for(const e of[-.07,.07]){for(const[dx,dy,wd,ht]of[[0,.035,.11,.012],[0,-.035,.11,.012],[-.052,0,.012,.07],[.052,0,.012,.07]])box_(e+dx,.015+dy,-.19,wd,ht,.01,"#222222",{gloss:1},h)}
+}
+// свой стол: мандаронос, руки, шкурки
+function mine(){
+ const x=me.x,z=me.z,f=chain(Tr(x+.12,1.01,z+.12),Ry(.5));
+ put("ball",chain(f,Sc(.2,.17,.2)),me.prog?"#ffb545":"#f07d10",{tex:me.prog?TX.pulp:TX.peel,bump:me.prog?.01:0,gloss:.3});
+ for(let i=Math.floor(me.prog);i<6;i++)put(M.skin[i],chain(f,Sc(.225,.195,.225)),"#ff8410",{tex:TX.peel,rep:[.6,1.4],bump:.014,gloss:.5});
+ put("cyl",chain(f,Tr(0,.1,0),Sc(.025,.035,.025)),"#4f7a25");put("ball",chain(f,Tr(.04,.115,0),Rz(.3),Sc(.09,.012,.045)),"#4f8a2a",{gloss:.4});
+ for(let i=0;i<Math.min(me.peels,14);i++)put(M.skin[i%6],chain(Tr(x-.28+Math.sin(i*2.4)*.16,.93+(i%3)*.012,z+.08+Math.cos(i*3.1)*.14),Ry(i*1.9),Rz(1.57),Sc(.14,.13,.14)),"#ff8410",{tex:TX.peel,bump:.012,gloss:.4});
+ box_(x+.45,.905,z-.05,.3,.015,.4,"#f4f4f0",{},Tr(0,0,0));box_(x+.63,.93,z-.02,.022,.022,.3,"#2456b8",{gloss:1});
+ const c={tex:TX.cloth},a=Tr(x,0,z),j=Math.max(0,me.jerk)*.25;
+ limb(a,[-.45,.75,.75],[-.14,.97,.27+j],.1,me.h.shirt,c);limb(a,[.55,.75,.75],[.33,.97,.24],.1,me.h.shirt,c);
+ for(const[hx,hz,s]of[[-.1,.21+j,1],[.29,.17,-1]]){put("ball",chain(a,Tr(hx,.96,hz),Sc(.1,.07,.13)),"#e8b48c");for(let i=0;i<3;i++)limb(a,[hx+s*.02,.975-i*.022,hz-.03],[hx+s*.075,.975-i*.022,hz-.09],.025,"#e8b48c")}
+}
+
+// ===== камера и кадр =====
+let yaw=0,pitch=0,clock=0,VP,me=null;
+const wrapYaw=v=>{const t=Math.PI*2;return v-t*Math.floor((v+Math.PI)/t)};
+const eye=()=>[me.x,1.78,me.z+.92];
+function camera(){
+ const e=eye(),a=cv.width/cv.height,fov=a<1?1.22:.98,f=1/Math.tan(fov/2),n=.08,fr=50;
+ const P=[f/a,0,0,0,0,f,0,0,0,0,(fr+n)/(n-fr),-1,0,0,2*fr*n/(n-fr),0];
+ return chain(P,Rx(-pitch),Ry(yaw),Tr(-e[0],-e[1],-e[2]))}
+function lightVP(){
+ const s=[-.6,.75,.3],l=Math.hypot(...s),z=s.map(v=>v/l);let x=[z[2],0,-z[0]];const xl=Math.hypot(...x);x=x.map(v=>v/xl);
+ const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]];
+ const view=[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,0,0,0,1];
+ return chain(Sc(1/9,1/9,-1/14),view,Tr(0,-1,1))}
+function render(){
+ const d=Math.min(devicePixelRatio||1,2),w=Math.round(cv.clientWidth*d),h=Math.round(cv.clientHeight*d);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+ list=[];room();S.kids.forEach(k=>{if(!(k.hero>=0&&k.hero===me.hero))pupil(k)});teacher();mine();
+ S.shots.forEach(s=>put(M.skin[s.i],chain(Tr(s.x,s.y,s.z),Ry(s.p*9),Rx(s.p*14),Sc(.2,.16,.2)),"#ff8410",{tex:TX.peel,bump:.012}));
+ S.litter.forEach((s,i)=>put(M.skin[s.i],chain(Tr(s.x,.03,s.z),Ry(i*2.1),Rz(1.57),Sc(.1,.18,.18)),"#e87a10",{tex:TX.peel,bump:.012}));
+ const L=lightVP();VP=camera();gl.enable(gl.DEPTH_TEST);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFB);gl.viewport(0,0,2048,2048);gl.clear(gl.DEPTH_BUFFER_BIT);gl.useProgram(sprog);gl.uniformMatrix4fv(loc.b.VP,false,L);
+ for(const o of list)if(!o.nocast){gl.uniformMatrix4fv(loc.b.M,false,o.m);gl.bindVertexArray(o.mesh.a);gl.drawElements(gl.TRIANGLES,o.mesh.n,gl.UNSIGNED_SHORT,0)}
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(prog);const u=loc.a;
+ gl.uniformMatrix4fv(u.VP,false,VP);gl.uniformMatrix4fv(u.L,false,L);gl.uniform3fv(u.eye,eye());gl.uniform1i(u.tex,0);gl.uniform1i(u.sh,1);
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,shadowTex);gl.activeTexture(gl.TEXTURE0);
+ for(const o of list){gl.uniformMatrix4fv(u.M,false,o.m);gl.uniform3fv(u.col,o.c);gl.uniform2fv(u.rep,o.rep||[1,1]);gl.uniform1f(u.glow,o.glow||0);gl.uniform1f(u.gloss,o.gloss||0);gl.uniform1f(u.bump,o.bump||0);gl.uniform1f(u.red,0);gl.bindTexture(gl.TEXTURE_2D,o.tex||TX.white);gl.bindVertexArray(o.mesh.a);gl.drawElements(gl.TRIANGLES,o.mesh.n,gl.UNSIGNED_SHORT,0)}
+ labels();
+}
+function project(x,y,z){const v=[0,1,2,3].map(r=>VP[r]*x+VP[4+r]*y+VP[8+r]*z+VP[12+r]);if(v[3]<=0)return null;return[(v[0]/v[3]+1)/2*cv.clientWidth,(1-v[1]/v[3])/2*cv.clientHeight]}
+function labels(){
+ let out="";const tag=(p,t,c="")=>{if(p)out+=`<div class="tag ${c}" style="left:${p[0]}px;top:${p[1]}px">${t}</div>`};
+ S.kids.forEach(k=>{if(k.hero>=0&&k.hero===me.hero)return;tag(project(k.x,1.86,k.z+.6),k.t>0?k.says:k.n,k.t>0?"say":"")});
+ if(S.teach!=="board")tag(project(S.tx,2.6,-6.95),S.tsay||"Я всё вижу!","say");
+ $("labels").innerHTML=out;
+ $("mine").hidden=S.bubble<=0;$("mine").firstChild.textContent=PHRASE+"!";
+}
+
+// ===== QR-код (байтовый режим, коррекция L, версии 1-10) =====
+const QR=(()=>{
+ const ECC=[7,10,15,20,26,18,20,24,30,18],BLK=[1,1,1,1,1,2,2,2,2,4];
+ const gmul=(x,y)=>{let z=0;for(let i=7;i>=0;i--){z=(z<<1)^((z>>>7)*0x11D);z^=((y>>>i)&1)*x}return z};
+ const rawMods=v=>{let r=(16*v+128)*v+64;if(v>=2){const a=Math.floor(v/7)+2;r-=(25*a-10)*a-55;if(v>=7)r-=36}return r};
+ function rsDiv(n){const r=Array(n).fill(0);r[n-1]=1;let root=1;for(let i=0;i<n;i++){for(let j=0;j<n;j++){r[j]=gmul(r[j],root);if(j+1<n)r[j]^=r[j+1]}root=gmul(root,2)}return r}
+ function rsRem(data,div){const r=div.map(()=>0);for(const b of data){const f=b^r.shift();r.push(0);div.forEach((c,i)=>r[i]^=gmul(c,f))}return r}
+ function make(text){
+  const bytes=[...new TextEncoder().encode(text)];let ver=1;
+  for(;ver<=10;ver++){const cap=Math.floor(rawMods(ver)/8)-ECC[ver-1]*BLK[ver-1];if(bytes.length+2<=cap)break}
+  if(ver>10)throw Error("Слишком длинная ссылка");
+  const total=Math.floor(rawMods(ver)/8),dataCap=total-ECC[ver-1]*BLK[ver-1],bits=[];
+  const put=(v,n)=>{for(let i=n-1;i>=0;i--)bits.push((v>>>i)&1)};
+  put(4,4);put(bytes.length,8);bytes.forEach(b=>put(b,8));put(0,Math.min(4,dataCap*8-bits.length));while(bits.length%8)bits.push(0);
+  for(let pad=0xEC;bits.length<dataCap*8;pad^=0xEC^0x11)put(pad,8);
+  const data=[];for(let i=0;i<bits.length;i+=8)data.push(parseInt(bits.slice(i,i+8).join(""),2));
+  const nb=BLK[ver-1],ec=ECC[ver-1],short=nb-total%nb,sl=Math.floor(total/nb)-ec,div=rsDiv(ec),blocks=[];
+  for(let i=0,k=0;i<nb;i++){const d=data.slice(k,k+sl+(i<short?0:1));k+=d.length;blocks.push({d,e:rsRem(d,div)})}
+  const all=[];for(let i=0;i<=sl;i++)blocks.forEach((b,j)=>{if(i<sl||j>=short)all.push(b.d[i])});
+  for(let i=0;i<ec;i++)blocks.forEach(b=>all.push(b.e[i]));
+  const size=ver*4+17,m=[...Array(size)].map(()=>Array(size).fill(false)),fn=[...Array(size)].map(()=>Array(size).fill(false));
+  const set=(x,y,d)=>{m[y][x]=d;fn[y][x]=true};
+  for(let i=0;i<size;i++){set(6,i,i%2===0);set(i,6,i%2===0)}
+  const finder=(cx,cy)=>{for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const x=cx+dx,y=cy+dy;if(x<0||y<0||x>=size||y>=size)continue;const d=Math.max(Math.abs(dx),Math.abs(dy));set(x,y,d!==2&&d!==4)}};
+  finder(3,3);finder(size-4,3);finder(3,size-4);
+  const na=ver===1?0:Math.floor(ver/7)+2,pos=[];if(na){const step=Math.ceil((ver*4+4)/(na*2-2))*2;pos.push(6);for(let p=size-7;pos.length<na;p-=step)pos.splice(1,0,p)}
+  for(let i=0;i<na;i++)for(let j=0;j<na;j++){if((i===0&&j===0)||(i===0&&j===na-1)||(i===na-1&&j===0))continue;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)set(pos[i]+dx,pos[j]+dy,Math.max(Math.abs(dx),Math.abs(dy))!==1)}
+  if(ver>=7){let r=ver;for(let i=0;i<12;i++)r=(r<<1)^((r>>>11)*0x1F25);const v=ver<<12|r;for(let i=0;i<18;i++){const b=((v>>>i)&1)===1,a=size-11+i%3,c=Math.floor(i/3);set(a,c,b);set(c,a,b)}}
+  const fmt=mask=>{const d=(1<<3)|mask;let r=d;for(let i=0;i<10;i++)r=(r<<1)^((r>>>9)*0x537);const v=(d<<10|r)^0x5412,g=i=>((v>>>i)&1)===1;
+   for(let i=0;i<=5;i++)set(8,i,g(i));set(8,7,g(6));set(8,8,g(7));set(7,8,g(8));for(let i=9;i<15;i++)set(14-i,8,g(i));
+   for(let i=0;i<8;i++)set(size-1-i,8,g(i));for(let i=8;i<15;i++)set(8,size-15+i,g(i));set(8,size-8,true)};
+  fmt(0);
+  const free=[...fn.map(r=>[...r])];
+  let k=0;const dbits=[];all.forEach(b=>put2(b));function put2(b){for(let i=7;i>=0;i--)dbits.push((b>>>i)&1)}
+  for(let right=size-1;right>=1;right-=2){if(right===6)right=5;for(let v=0;v<size;v++)for(let j=0;j<2;j++){const x=right-j,up=((right+1)&2)===0,y=up?size-1-v:v;if(!fn[y][x]&&k<dbits.length)m[y][x]=dbits[k++]===1}}
+  const masks=[(x,y)=>(x+y)%2===0,(x,y)=>y%2===0,(x,y)=>x%3===0,(x,y)=>(x+y)%3===0,(x,y)=>(Math.floor(x/3)+Math.floor(y/2))%2===0,(x,y)=>x*y%2+x*y%3===0,(x,y)=>(x*y%2+x*y%3)%2===0,(x,y)=>((x+y)%2+x*y%3)%2===0];
+  const apply=n=>{for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(!fn[y][x]&&masks[n](x,y))m[y][x]=!m[y][x]};
+  const penalty=()=>{let p=0;const line=a=>{let run=1;for(let i=1;i<size;i++){if(a[i]===a[i-1]){run++;if(run===5)p+=3;else if(run>5)p++}else run=1}const s=a.map(v=>v?1:0).join("");for(const pt of["10111010000","00001011101"]){let i=-1;while((i=s.indexOf(pt,i+1))>=0)p+=40}};
+   for(let y=0;y<size;y++)line(m[y]);for(let x=0;x<size;x++)line(m.map(r=>r[x]));
+   for(let y=0;y<size-1;y++)for(let x=0;x<size-1;x++)if(m[y][x]===m[y][x+1]&&m[y][x]===m[y+1][x]&&m[y][x]===m[y+1][x+1])p+=3;
+   const dark=m.flat().filter(Boolean).length;p+=Math.floor(Math.abs(dark*20-size*size*10)/(size*size))*10;return p};
+  let best=0,bp=1e9;for(let n=0;n<8;n++){apply(n);fmt(n);const q=penalty();if(q<bp){bp=q;best=n}apply(n)}
+  apply(best);fmt(best);return m}
+ function draw(cv,text,px=6){const m=make(text),n=m.length+8;cv.width=cv.height=n*px;const g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,n*px,n*px);g.fillStyle="#000";m.forEach((r,y)=>r.forEach((d,x)=>{if(d)g.fillRect((x+4)*px,(y+4)*px,px,px)}))}
+ return{make,draw}})();
+
+// ===== мир и игроки =====
+const MAXP=4;
+let glReady=false,mode="solo",net=null,players=[],roomId="",lobby=[],myPid=0,running=false,snapT=0,lastTeach="board";
+const heroX=h=>colX[0]+(h.side?.5:-.5);
+function buildKids(){
+ const kids=[];let q=0;
+ for(const c of[0,1,2])for(let r=0;r<5;r++)for(const side of[0,1]){
+  if(c===2&&side)continue;
+  const hi=c===0?HEROES.findIndex(o=>o.seat===r&&o.side===side):-1,o=hi>=0?HEROES[hi]:{},k=q++;
+  kids.push({id:kids.length,x:colX[c]+(side?.5:-.5),z:rowZ(r),n:o.n||NAMES[k%NAMES.length],hair:o.hair||["#4a2a14","#1c1a18","#c89038","#8a3a20"][k%4],long:o.long!==undefined?o.long:k%2,
+   skin:["#e8b48c","#f0c09a","#d9a07a"][k%3],shirt:o.shirt||["#5f8496","#b86a40","#6a8a4a","#8a5f8f","#b09232","#e8e8e4"][k%6],hero:hi,hit:0,says:"",t:0,turn:0,tw:0,fx:0,fz:0,nt:2+Math.random()*3})}
+ return kids}
+const newWorld=()=>({kids:buildKids(),shots:[],litter:[],time:90,teach:"board",tt:4,ty:0,tx:-1.6,bubble:4,angry:null,sid:0,tsay:""});
+const newPlayer=(pid,hi)=>{const h=HEROES[hi];return{pid,hero:hi,h,name:h.n,x:heroX(h),z:rowZ(h.seat),seat:h.seat,score:0,warn:0,max:h.lives||3,learn:0,peels:0,prog:0,fruit:0,hits:0,study:false,out:false,jerk:0}};
+const msg=t=>$("msg").textContent=t;
+const byPid=id=>players.find(p=>p.pid===id);
+
+// ===== отправка и приём =====
+const toAll=m=>{if(net)net.conns.forEach(c=>{try{c.send(m)}catch(e){}})};
+function tell(p,t){if(!p)return;if(p===me)msg(t);else if(p.conn)try{p.conn.send({t:"m",x:t})}catch(e){}}
+function tellAll(t){msg(t);toAll({t:"m",x:t})}
+
+// ===== правила (считает хозяин комнаты или одиночная игра) =====
+function actPeel(p){
+ if(p.out)return tell(p,"Тебя выгнали из класса.");if(p.study)return tell(p,"Сначала перестань учить.");
+ p.prog+=p.h.peel||1;p.peels++;if(p===me){me.jerk=.25;beep(300+p.prog*60,.06)}
+ if(p.prog>=6){p.prog=0;p.fruit++;p.peels+=2;tell(p,"Мандаронос очищен! Бонус: две шкурки.")}
+}
+function actStudy(p){if(p.out)return;p.study=!p.study;tell(p,p.study?"Ты учишь урок. А обещал ничего не писать!":"Тетрадь закрыта. Обратно к мандароносам.")}
+function caught(p,why){
+ p.warn++;S.teach="look";S.tt=1.8;S.tsay="Это кто там кидается?";S.shots=[];
+ tell(p,why+" Замечание!");if(p===me){beep(140,.5);say("Это кто там кидается?")}
+ if(p.warn>=p.max){p.out=true;p.study=false;tell(p,"Тебя выгнали из класса!");if(players.every(q=>q.out))finish("all")}
+}
+function actShoot(p,to){
+ if(p.out)return tell(p,"Тебя выгнали из класса.");if(p.study)return tell(p,"Ты сейчас учишь. Выключи «Учить урок».");
+ if(!p.peels)return tell(p,"Шкурок нет. Чисти мандаронос!");
+ if(to>=0&&(!S.kids[to]||S.kids[to].hero===p.hero))return;
+ p.peels--;
+ if(S.teach==="look"){caught(p,"Учитель всё видел.");return}
+ const tx=to<0?S.tx:S.kids[to].x,tz=to<0?-6.95:S.kids[to].z+.6,fx=p.x-.1,fz=p.z+.15,dist=Math.hypot(tx-fx,tz-fz);
+ S.shots.push({id:S.sid++,fx,fz,fy:1.05,ti:to,p:0,i:p.peels%6,own:p.pid,from:-1,sp:(p.seat===2?1.5:1.2)*(p.h.fast||1)*Math.min(1.8,4/(dist+1)+.6)});
+ if(p===me){me.jerk=.25;beep(600,.05)}
+}
+function npcThrow(k){
+ const humans=S.kids.filter(o=>o.hero>=0&&o!==k&&players.some(p=>p.hero===o.hero)),r=Math.random();let to;
+ if(r<.12)to=-1;else if(r<.5&&humans.length)to=humans[Math.floor(Math.random()*humans.length)].id;
+ else{const c=S.kids.filter(o=>o!==k);to=c[Math.floor(Math.random()*c.length)].id}
+ const tx=to<0?S.tx:S.kids[to].x,tz=to<0?-6.95:S.kids[to].z+.6,dist=Math.hypot(tx-k.x,tz-k.z-.6);
+ S.shots.push({id:S.sid++,fx:k.x,fz:k.z+.6,fy:1.15,ti:to,p:0,i:Math.floor(Math.random()*6),own:-1,from:k.id,sp:1.1*Math.min(1.8,4/(dist+1)+.6)});
+}
+const who=s=>{const o=byPid(s.own);return o?o.name:(S.kids[s.from]?S.kids[s.from].n:"Кто-то")};
+function land(s){
+ const o=byPid(s.own);
+ if(s.ti<0){
+  S.tsay="Кто кинул?!";S.teach="look";S.shots=[];
+  if(o){o.score+=8;o.hits++}
+  tellAll(who(s)+" попал(а) шкуркой в учителя!"+(o?" +8 очков":""));beep(120,.4);
+  if(o&&!o.out&&Math.random()<.5)caught(o,"Учитель узнал, кто кинул!");
+  S.tt=3;return}
+ const k=S.kids[s.ti],tp=players.find(p=>p.hero===k.hero&&k.hero>=0);
+ k.hit++;k.t=1.6;k.fx=s.fx;k.fz=s.fz;const r=Math.floor(Math.random()*3);
+ k.says=k.hero>=0?["Эй, "+who(s)+"!","Я всё видел!","Ну держись!"][r]:["Эй!","Ай!","Фу, шкурка!","Ну всё!"][r];
+ if(o){o.hits++;o.score+=o.seat===2?2:1}
+ if(tp){tp.score=Math.max(0,tp.score-1);tell(tp,who(s)+" кинул(а) в тебя шкуркой! −1 очко")}
+ S.litter.push({x:k.x+Math.random()-.5,z:k.z+.5+Math.random()*.6,i:s.i});if(S.litter.length>40)S.litter.shift();beep(900,.08);
+}
+function hostLogic(dt){
+ S.time-=dt;S.tt-=dt;
+ if(S.tt<=0){
+  if(S.teach==="board"){S.teach="warn";S.tt=1.2;S.tsay="Так, а что там…"}
+  else if(S.teach==="warn"){
+   S.teach="look";S.tt=1.6+Math.random()*1.2;S.tsay="Я всё вижу!";
+   const own=[...new Set(S.shots.map(s=>s.own))].map(byPid).filter(Boolean);S.shots=[];
+   own.forEach(p=>{if(!p.out&&(p.seat===2||Math.random()<.5))caught(p,"Шкурка летела прямо при учителе.")})}
+  else{S.teach="board";S.tt=2.5+Math.random()*3.5;S.tsay=""}
+ }
+ players.forEach(p=>{if(p.study&&!p.out){p.learn=Math.min(100,p.learn+dt*3.2*(p.h.learn||1));if(p.learn>=100)finish("learn",p)}});
+ if(!running)return;
+ if(S.teach==="board")S.kids.forEach(k=>{if(k.hero>=0&&!players.some(p=>p.hero===k.hero)){k.nt-=dt;if(k.nt<=0){k.nt=3+Math.random()*4;npcThrow(k)}}});
+ const landed=S.shots.filter(s=>s.p>=1);S.shots=S.shots.filter(s=>s.p<1);landed.forEach(land);
+ if(S.time<=0)finish("bell");
+}
+function finish(reason,win){
+ if(!running)return;running=false;
+ const res=[...players].sort((a,b)=>b.score-a.score).map(p=>({n:p.name,sc:p.score,h:p.hits,f:p.fruit,l:Math.floor(p.learn),o:p.out}));
+ const title=reason==="all"?"Всех выгнали из класса!":reason==="learn"?win.name+" выучил(а) урок!":"Звонок!";
+ const text=reason==="all"?"Дневники на стол.":reason==="learn"?"Обещал(а) ничего не писать, а выучил(а) всё.":"Урок пережит. Шкурки с пола убираете сами.";
+ const m={t:"end",title,text,res};toAll(m);showEnd(m);
+}
+function showEnd(m){
+ running=false;cancelAnimationFrame(raf);$("game").hidden=true;$("end").hidden=false;
+ $("endTitle").textContent=m.title;$("endText").textContent=m.text;
+ $("res").innerHTML="<tr><th>Игрок</th><th>Очки</th><th>Попаданий</th><th>Очищено</th><th>Урок</th></tr>"+m.res.map(r=>`<tr><td>${r.n}${r.o?" (выгнан)":""}</td><td>${r.sc}</td><td>${r.h}</td><td>${r.f}</td><td>${r.l}%</td></tr>`).join("");
+ beep(880,.6);
+}
+
+// ===== кадр: общее для всех =====
+function shotPos(s){
+ const q=Math.min(s.p,1);let tx,ty,tz;if(s.ti<0){tx=S.tx;ty=1.9;tz=-6.8}else{const k=S.kids[s.ti];tx=k.x;ty=1.5;tz=k.z+.6}
+ s.x=s.fx+(tx-s.fx)*q;s.z=s.fz+(tz-s.fz)*q;s.y=s.fy+(ty-s.fy)*q+Math.sin(Math.PI*q)*.7}
+function update(dt){
+ S.bubble-=dt;me.jerk-=dt;
+ const goal=S.teach==="look"?Math.PI:S.teach==="warn"?.9:0;S.ty+=(goal-S.ty)*Math.min(1,dt*7);
+ const angry=S.teach==="look";if(angry!==S.angry){S.angry=angry;texture(boardCanvas(angry),boardTex)}
+ if(S.teach!==lastTeach){if(S.teach==="warn")beep(220,.2);lastTeach=S.teach}
+ S.shots.forEach(s=>{s.p+=dt*s.sp;shotPos(s)});
+ S.kids.forEach(k=>{k.t-=dt;if(mode!=="client"){k.tw=k.t>0?Math.atan2(k.x-k.fx,k.fz-k.z)+(k.x===k.fx&&k.z<k.fz?3.1:0):0}
+  let d=k.tw-k.turn;d=Math.atan2(Math.sin(d),Math.cos(d));k.turn+=d*Math.min(1,dt*8);if(Math.abs(k.turn)<.02&&!k.tw)k.turn=0});
+ if(mode==="client"){S.shots=S.shots.filter(s=>s.p<1)}
+ else{hostLogic(dt);if(running&&mode==="host"){snapT-=dt;if(snapT<=0){snapT=.1;sendSnap()}}}
+}
+function hud(){
+ $("time").textContent="🔔 "+Math.max(0,Math.ceil(S.time))+" с";$("score").textContent="Очки: "+me.score;$("warn").textContent=me.out?"Выгнан":"Замечания: "+me.warn+"/"+me.max;$("learn").textContent="Урок: "+Math.floor(me.learn)+"%";
+ $("peelBtn").textContent="Чистить мандаронос · шкурок: "+me.peels;
+ $("board").textContent=players.length>1?players.map(p=>p.name+" "+p.score).join(" · "):"";
+}
+function loop(t){
+ const dt=Math.max(0,Math.min((t-last)/1000,.05));last=t;clock+=dt;
+ if(S&&me){update(dt);if(S){render();hud()}}
+ if(running||S&&me&&!$("game").hidden)raf=requestAnimationFrame(loop);
+}
+
+// ===== запуск игры =====
+function startGame(){
+ if(!gl){alert("Этот браузер не поддерживает 3D");return}
+ if(!glReady){initGL();glReady=true}
+ S=newWorld();me=byPid(myPid);S.kids.forEach(k=>{});lastTeach="board";running=true;snapT=0;
+ $("menu").hidden=true;$("lobby").hidden=true;$("end").hidden=true;$("game").hidden=false;scrollTo(0,0);
+ yaw=.3;pitch=-.22;$("studyBtn").setAttribute("aria-pressed","false");
+ const nb=HEROES.find(o=>o.seat===me.seat&&o.side!==me.h.side);
+ msg("Ты — "+me.name+". Рядом сидит "+nb.n+" и тоже кидается. Нажми на одноклассника, на учителя или на соседа.");
+ say(PHRASE);beep(880,.5);hud();
+ cancelAnimationFrame(raf);last=performance.now();raf=requestAnimationFrame(loop);
+}
+function startSolo(){mode="solo";myPid=0;players=[newPlayer(0,hero)];startGame()}
+
+// ===== управление =====
+function act(k,to){
+ if(!running)return;
+ if(k==="peel"){me.jerk=.25}
+ if(k==="study"){const on=!me.study;pitch=on?-.75:-.22;if(on)yaw=0}
+ if(mode==="client")try{net.conn.send({t:"a",k,to})}catch(e){}
+ else if(k==="peel")actPeel(me);else if(k==="study")actStudy(me);else actShoot(me,to);
+}
+let down=null;
+cv.addEventListener("pointerdown",e=>{down={lx:e.clientX,ly:e.clientY,move:0};cv.setPointerCapture(e.pointerId)});
+cv.addEventListener("pointermove",e=>{if(!down)return;const dx=e.clientX-down.lx,dy=e.clientY-down.ly;down.lx=e.clientX;down.ly=e.clientY;down.move+=Math.abs(dx)+Math.abs(dy);
+ if(down.move>10){yaw=wrapYaw(yaw-dx*.005);pitch=Math.max(-.85,Math.min(.35,pitch+dy*.004))}});
+cv.addEventListener("pointercancel",()=>down=null);
+cv.addEventListener("pointerup",e=>{if(!down||!S||!me){down=null;return}const tap=down.move<=10;down=null;if(!tap||!running)return;
+ const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,dist=p=>p?Math.hypot(p[0]-x,p[1]-y):1e9;
+ if(dist(project(me.x+.12,1.01,me.z+.12))<55){act("peel");return}
+ let best=null,bd=1e9;S.kids.forEach(k=>{if(k.hero===me.hero&&k.hero>=0)return;for(const hy of[1.55,1.1]){const d=dist(project(k.x,hy,k.z+.6));if(d<bd){bd=d;best=k}}});
+ const td=Math.min(dist(project(S.tx,1.9,-6.95)),dist(project(S.tx,1.4,-6.95)));
+ if(td<70&&td<bd)act("shoot",-1);else if(best&&bd<50)act("shoot",best.id)});
+addEventListener("keydown",e=>{if(!running||$("game").hidden)return;const k=e.key;if(k==="ArrowLeft")yaw=wrapYaw(yaw+.12);else if(k==="ArrowRight")yaw=wrapYaw(yaw-.12);else if(k===" "){e.preventDefault();act("peel")}});
+$("peelBtn").onclick=()=>act("peel");
+$("studyBtn").onclick=()=>{act("study");$("studyBtn").setAttribute("aria-pressed",String(!me.study))};
+$("start").onclick=startSolo;
+
+// ===== сеть: хозяин =====
+// Адрес сервера-посредника. Вставь свой после деплоя папки relay, например "wss://mandaronos-relay.имя.workers.dev".
+// Пока пусто, игра соединяет телефоны напрямую через PeerJS, а это часто не работает в мобильном интернете.
+const RELAY_DEFAULT="";
+const params=new URLSearchParams(location.search),RELAY_URL=(params.get("relay")||RELAY_DEFAULT).replace(/\/$/,"");
+class WsConn{constructor(send,close){this.h={};this._s=send;this._c=close}on(e,f){this.h[e]=f;return this}emit(e,a){this.h[e]&&this.h[e](a)}send(d){this._s(d)}close(){this._c()}}
+class WsPeer{
+ constructor(id){this.id=id;this.h={};this.cons=new Map();this.ws=null;this.dead=false;setTimeout(()=>id?this.dial():this.emit("open"),0)}
+ on(e,f){this.h[e]=f;return this}emit(e,a){this.h[e]&&this.h[e](a)}
+ url(room,role){return RELAY_URL.replace(/^http/,"ws")+"/room/"+room+"?role="+role}
+ raw(o){if(this.ws&&this.ws.readyState===1)this.ws.send(JSON.stringify(o))}
+ dial(){
+  const ws=this.ws=new WebSocket(this.url(this.id,"host"));
+  ws.onopen=()=>{clearInterval(this.timer);this.timer=setInterval(()=>this.raw({t:"p"}),20000)};
+  ws.onmessage=e=>{const m=JSON.parse(e.data);
+   if(m.t==="ok")this.emit("open");
+   else if(m.t==="err")this.emit("error",{type:"unavailable-id"});
+   else if(m.t==="join"){const c=new WsConn(d=>this.raw({to:m.c,d}),()=>this.raw({kick:m.c}));this.cons.set(m.c,c);this.emit("connection",c);setTimeout(()=>c.emit("open"),0)}
+   else if(m.t==="d"){const c=this.cons.get(m.c);if(c)c.emit("data",m.d)}
+   else if(m.t==="leave"){const c=this.cons.get(m.c);this.cons.delete(m.c);if(c)c.emit("close")}};
+  ws.onclose=()=>{clearInterval(this.timer);if(!this.dead)this.emit("disconnected")};
+  ws.onerror=()=>this.emit("error",{type:"socket-error"});
+ }
+ reconnect(){if(!this.dead)this.dial()}
+ connect(room){
+  const ws=new WebSocket(this.url(room,"client")),c=new WsConn(d=>{if(ws.readyState===1)ws.send(JSON.stringify({d}))},()=>ws.close());
+  ws.onmessage=e=>{const m=JSON.parse(e.data);
+   if(m.t==="ok"){c.emit("open");this.timer=setInterval(()=>{try{ws.send('{"t":"p"}')}catch(_){}},20000)}
+   else if(m.t==="nohost")this.emit("error",{type:"peer-unavailable"});
+   else if(m.t==="d")c.emit("data",m.d)};
+  ws.onclose=()=>{clearInterval(this.timer);c.emit("close")};
+  ws.onerror=()=>this.emit("error",{type:"socket-error"});
+  return c}
+ destroy(){this.dead=true;clearInterval(this.timer);if(this.ws)this.ws.close()}
+}
+const makePeer=id=>RELAY_URL?new WsPeer(id):new Peer(id,ICE),netOk=()=>!!RELAY_URL||typeof Peer!=="undefined";
+const TURN_CUSTOM=[]; // свой TURN: [{urls:["turn:host:443?transport=tcp"],username:"...",credential:"..."}] (например бесплатный ключ на metered.ca)
+const ICE={config:{iceCandidatePoolSize:4,iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"},{urls:"stun:global.stun.twilio.com:3478"},...TURN_CUSTOM,{urls:["turn:openrelay.metered.ca:80","turn:openrelay.metered.ca:443","turn:openrelay.metered.ca:80?transport=tcp","turn:openrelay.metered.ca:443?transport=tcp","turns:openrelay.metered.ca:443?transport=tcp"],username:"openrelayproject",credential:"openrelayproject"}]}};
+const roomUrl=id=>location.origin+location.pathname+"?room="+id+(params.get("relay")?"&relay="+encodeURIComponent(params.get("relay")):"");
+function lobbyMsg(t){$("lstate").textContent=t}
+function renderHeroes(box,cur,taken,onpick){box.innerHTML="";HEROES.forEach((h,i)=>{const b=document.createElement("button");b.innerHTML=h.n+"<small>"+h.d+"</small>";b.setAttribute("aria-pressed",i===cur);b.disabled=taken.has(i)&&i!==cur;b.onclick=()=>onpick(i);box.append(b)})}
+function drawLobby(){
+ const cur=(lobby.find(l=>l.pid===myPid)||{}).hero;
+ renderHeroes($("heroes2"),cur,new Set(lobby.map(l=>l.hero).filter(h=>h>=0)),i=>{if(mode==="host")pick(0,i);else net.conn.send({t:"pick",hero:i})});
+ $("plist").innerHTML=lobby.map(l=>`<div>${l.hero>=0?HEROES[l.hero].n:"выбирает героя…"} ${l.pid===myPid?"(ты)":l.pid===0?"(хозяин)":""}</div>`).join("");
+ $("go").hidden=mode!=="host";
+}
+function broadcastLobby(){const m={t:"lobby",list:lobby.map(l=>({pid:l.pid,hero:l.hero}))};toAll(m);drawLobby()}
+function pick(pid,hi){if(hi<0||hi>=HEROES.length||lobby.some(l=>l.hero===hi&&l.pid!==pid))return;const l=lobby.find(l=>l.pid===pid);if(l){l.hero=hi;broadcastLobby()}}
+function openRoom(){
+ if(!netOk()){alert("Сеть недоступна: не загрузилась библиотека PeerJS. Нужен интернет и открытая страница по https.");return}
+ mode="host";myPid=0;lobby=[{pid:0,hero:hero}];running=false;
+ $("menu").hidden=true;$("lobby").hidden=false;lobbyMsg("Создаю комнату…");$("qrBox").hidden=true;
+ const id="mand-"+Math.random().toString(36).slice(2,7),peer=makePeer(id);net={peer,conns:[]};peer.on("disconnected",()=>{try{peer.reconnect()}catch(e){}});
+ peer.on("open",()=>{roomId=id;const url=roomUrl(id);QR.draw($("qr"),url,6);$("qrBox").hidden=false;$("link").value=url;$("code").textContent=id;lobbyMsg("Комната открыта. Покажи QR-код друзьям: пусть наведут камеру телефона.");drawLobby()});
+ peer.on("error",e=>lobbyMsg("Ошибка сети: "+e.type));
+ peer.on("connection",c=>{
+  c.on("open",()=>{
+   if(running){c.send({t:"busy"});setTimeout(()=>c.close(),300);return}
+   const free=[1,2,3].find(i=>!lobby.some(l=>l.pid===i));if(free===undefined){c.send({t:"full"});setTimeout(()=>c.close(),300);return}
+   c.pid=free;net.conns.push(c);lobby.push({pid:free,hero:-1,conn:c});c.send({t:"hello",pid:free});broadcastLobby()});
+  c.on("data",m=>hostMsg(c,m));
+  c.on("close",()=>{net.conns=net.conns.filter(x=>x!==c);lobby=lobby.filter(l=>l.conn!==c);if(running){const p=byPid(c.pid);if(p){p.out=true;p.conn=null;tellAll(p.name+" вышел(а) из игры.");if(players.every(q=>q.out||q.pid===undefined))finish("all")}}else broadcastLobby()})});
+}
+function hostMsg(c,m){
+ if(m.t==="pick")pick(c.pid,m.hero);
+ else if(m.t==="a"&&running){const p=byPid(c.pid);if(!p)return;if(m.k==="peel")actPeel(p);else if(m.k==="study")actStudy(p);else if(m.k==="shoot")actShoot(p,+m.to)}
+}
+$("go").onclick=()=>{
+ if(lobby.some(l=>l.hero<0)){lobbyMsg("Не все выбрали героя.");return}
+ players=lobby.map(l=>{const p=newPlayer(l.pid,l.hero);p.conn=l.conn;return p});
+ toAll({t:"init",pl:players.map(p=>({pid:p.pid,hero:p.hero}))});startGame();
+};
+function sendSnap(){
+ if(!net||!net.conns.length)return;
+ toAll({t:"s",tm:+S.time.toFixed(1),th:["board","warn","look"].indexOf(S.teach),ts:S.tsay,
+  k:S.kids.map(k=>[k.hit,+k.t.toFixed(2),k.says,+k.tw.toFixed(2)]),
+  sh:S.shots.map(s=>[s.id,+s.fx.toFixed(2),+s.fz.toFixed(2),s.fy,s.ti,+s.p.toFixed(2),+s.sp.toFixed(2),s.i]),
+  lt:S.litter.map(l=>[+l.x.toFixed(2),+l.z.toFixed(2),l.i]),
+  pl:players.map(p=>[p.peels,+p.prog,p.study?1:0,p.score,Math.floor(p.learn),p.warn,p.fruit,p.hits,p.out?1:0])});
+}
+
+// ===== сеть: гость =====
+function joinRoom(id){
+ mode="client";roomId=id;running=false;
+ $("menu").hidden=true;$("lobby").hidden=false;$("qrBox").hidden=true;$("go").hidden=true;$("code").textContent=id;$("link").value=roomUrl(id);
+ if(!netOk()){lobbyMsg("Сеть недоступна: не загрузилась библиотека PeerJS. Проверь интернет.");return}
+ let stage=0,failed=false;lobbyMsg("1/3 Связываюсь с сервером…");
+ const peer=makePeer(undefined);net={peer,conns:[],conn:null};
+ const timer=setInterval(()=>{if(stage>=3){clearInterval(timer);return}},1000);
+ if(ICE.config.iceTransportPolicy!=="relay")var retry=setTimeout(()=>{if(stage<3&&!failed&&mode==="client"){clearTimeout(fail);clearInterval(timer);try{peer.destroy()}catch(e){}ICE.config.iceTransportPolicy="relay";joinRoom(id)}},9000);
+ const fail=setTimeout(()=>{if(stage<3)lobbyMsg(["Нет связи с сервером PeerJS. Проверь интернет или попробуй другую сеть.","Комната не отвечает. Хозяин должен держать страницу с комнатой открытой.","Телефоны не смогли соединиться напрямую. Так бывает в школьном wi-fi и в мобильном интернете. Попробуйте одну сеть wi-fi или раздайте интернет с телефона хозяина."][stage]||"Не удалось подключиться.")},20000);
+ peer.on("error",e=>{failed=true;clearTimeout(fail);clearTimeout(retry);lobbyMsg(e.type==="peer-unavailable"?"Комната не найдена. Попроси хозяина создать новую и показать новый QR-код.":"Ошибка сети: "+e.type)});
+ peer.on("disconnected",()=>{try{peer.reconnect()}catch(e){}});
+ peer.on("open",()=>{
+  stage=1;lobbyMsg("2/3 Ищу комнату…");
+  const c=peer.connect(id,{reliable:true});net.conn=c;
+  c.on("open",()=>{stage=2;lobbyMsg("3/3 Соединяюсь с хозяином…")});
+  c.on("error",e=>lobbyMsg("Ошибка соединения: "+(e&&e.type||e)));
+  c.on("data",m=>{if(m.t==="hello"){stage=3;clearTimeout(fail)}clientMsg(m)});
+  c.on("close",()=>{if(running){showEnd({t:"end",title:"Связь потеряна",text:"Хозяин вышел из комнаты.",res:players.map(p=>({n:p.name,sc:p.score,h:p.hits,f:p.fruit,l:Math.floor(p.learn),o:p.out}))})}else if(!failed)lobbyMsg("Связь с комнатой потеряна.")})});
+}
+function clientMsg(m){
+ if(m.t==="hello"){myPid=m.pid;lobbyMsg("Подключено. Выбери героя и жди, когда хозяин начнёт урок.")}
+ else if(m.t==="lobby"){lobby=m.list;drawLobby()}
+ else if(m.t==="busy")lobbyMsg("Урок уже идёт. Подожди следующего.");
+ else if(m.t==="full")lobbyMsg("В комнате уже четыре игрока.");
+ else if(m.t==="init"){players=m.pl.map(p=>newPlayer(p.pid,p.hero));startGame()}
+ else if(m.t==="m")msg(m.x);
+ else if(m.t==="end")showEnd(m);
+ else if(m.t==="s"&&running&&S)applySnap(m);
+}
+function applySnap(m){
+ S.time=m.tm;S.teach=["board","warn","look"][m.th];S.tsay=m.ts;
+ m.k.forEach((a,i)=>{const k=S.kids[i];k.hit=a[0];k.t=a[1];k.says=a[2];k.tw=a[3]});
+ const have=new Set(S.shots.map(s=>s.id));
+ m.sh.forEach(a=>{if(!have.has(a[0])){const s={id:a[0],fx:a[1],fz:a[2],fy:a[3],ti:a[4],p:a[5],sp:a[6],i:a[7]};shotPos(s);S.shots.push(s)}});
+ S.litter=m.lt.map(a=>({x:a[0],z:a[1],i:a[2]}));
+ m.pl.forEach((a,i)=>{const p=players[i];if(!p)return;[p.peels,p.prog,p.study,p.score,p.learn,p.warn,p.fruit,p.hits,p.out]=[a[0],a[1],!!a[2],a[3],a[4],a[5],a[6],a[7],!!a[8]]});
+}
+
+// ===== кнопки меню и комнаты =====
+$("mkRoom").onclick=openRoom;
+function leave(){
+ try{net&&net.peer&&net.peer.destroy()}catch(e){}
+ net=null;mode="solo";running=false;S=null;me=null;cancelAnimationFrame(raf);
+ try{history.replaceState(null,"",location.pathname)}catch(e){}
+ ["lobby","game","end"].forEach(i=>$(i).hidden=true);$("menu").hidden=false;
+}
+$("leave").onclick=leave;$("again").onclick=leave;
+$("copy").onclick=()=>{const l=$("link");l.select();try{navigator.clipboard.writeText(l.value).then(()=>lobbyMsg("Ссылка скопирована."),()=>{})}catch(e){}};
+renderHeroes($("heroes"),hero,new Set(),function pickMenu(i){hero=i;renderHeroes($("heroes"),hero,new Set(),pickMenu)});
+{const r=new URLSearchParams(location.search).get("room");if(r)joinRoom(r)}
+</script>
